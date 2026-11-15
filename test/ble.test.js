@@ -270,3 +270,9 @@ test('scans a register range and reads a refused block one by one', async () => 
   assert.strictEqual(values[15], null); // 2025 refused
   assert.strictEqual(values[14], 0);
 });
+
+test('a register the model refuses is left null and the others are still read', async () => {
+  const { values } = await newReader().read(simulatedPowerStation({ refused: [104] }));
+  assert.strictEqual(values.soc, 87);
+  assert.strictEqual(values.time_remaining_min, null);
+});

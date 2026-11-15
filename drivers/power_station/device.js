@@ -32,6 +32,8 @@ const OPTIONAL_SWITCHES = {
     },
   },
 };
+// Reports in a row without an optional switch before it is removed.
+const OPTIONAL_REMOVE_AFTER = 3;
 
 // SetCtrlWorkMode values, named as in the BLUETTI app. All four confirmed on EL30V2.
 const WORK_MODES = {
@@ -104,6 +106,7 @@ class PowerStationDevice extends Homey.Device {
       'bluetti_connection_level']) {
       if (!this.hasCapability(capability)) await this.addCapability(capability).catch(this.error);
     }
+    this._missingReports = {};
     // Pre-fill the capacity for known models; 0 means unknown.
     if (!Number(this.getSetting('capacity_wh')) && this.defaultCapacityWh) {
       await this.setSettings({ capacity_wh: this.defaultCapacityWh }).catch(this.error);
@@ -242,7 +245,12 @@ class PowerStationDevice extends Homey.Device {
   }
 
   async poll() {
-    if (this._polling) return;
+    // A read asked for while one is running (after a command) runs again once it ends:
+    // the running one may have started before the change.
+    if (this._polling) {
+      this._pollAgain = true;
+      return;
+    }
     this._polling = true;
     this._lastPollStart = Date.now();
     try {
@@ -410,13 +418,17 @@ class PowerStationDevice extends Homey.Device {
     for (const [output, fnCode] of Object.entries(SWITCH_MAP)) {
       if (states[fnCode] === undefined) {
         // v0.4.4/v0.4.5 added the sleep switch when the cloud accepted the command, even on models
-        // without sleep mode.
+        // without sleep mode. One incomplete report is not enough to remove it (and break its Flows).
         if (OPTIONAL_SWITCHES[output] && this.hasCapability(`onoff.${output}`) && this._reportedFnCodes) {
-          await this.removeCapability(`onoff.${output}`).catch(this.error);
-          this.log(`This model does not report ${fnCode}: removed onoff.${output}`);
+          this._missingReports[output] = (this._missingReports[output] || 0) + 1;
+          if (this._missingReports[output] >= OPTIONAL_REMOVE_AFTER) {
+            await this.removeCapability(`onoff.${output}`).catch(this.error);
+            this.log(`This model does not report ${fnCode}: removed onoff.${output}`);
+          }
         }
         continue;
       }
+      this._missingReports[output] = 0;
       if (OPTIONAL_SWITCHES[output] && !this.hasCapability(`onoff.${output}`)) await this._addOptionalOutput(output);
       await this._setOutputState(output, String(states[fnCode]) === '1', 'cloud');
     }
@@ -620,7 +632,7 @@ class PowerStationDevice extends Homey.Device {
       for (const [output, on] of Object.entries(outputs)) await this._setOutputState(output, on, 'power station');
       const time = new Date().toLocaleTimeString('en-GB', { timeZone: this.homey.clock.getTimezone() });
       await this.setSettings({
-        ble_status: this.homey.__('ble.status_ok', { time, soc: values.soc }),
+        ble_status: this.homey.__('ble.status_ok', { time, soc: values.soc === null ? '–' : values.soc }),
       }).catch(this.error);
       return values;
     }).finally(() => {
@@ -630,22 +642,32 @@ class PowerStationDevice extends Homey.Device {
   }
 
   async _applyBleValues(v) {
-    if (v.soc <= 100) {
-      await this._set('measure_battery', v.soc);
-      await this._set('bluetti_soc', v.soc);
+    // Values the model refused are null: those capabilities keep their last value.
+    const soc = v.soc !== null && v.soc <= 100 ? v.soc : null;
+    if (soc !== null) {
+      await this._set('measure_battery', soc);
+      await this._set('bluetti_soc', soc);
     }
-    await this._set('measure_power.pv_in', v.dc_input_power);
-    await this._set('measure_power.grid_in', v.ac_input_power);
-    await this._set('measure_power.ac_out', v.ac_output_power);
-    await this._set('measure_power.dc_out', v.dc_output_power);
+    const powers = {
+      'measure_power.pv_in': v.dc_input_power,
+      'measure_power.grid_in': v.ac_input_power,
+      'measure_power.ac_out': v.ac_output_power,
+      'measure_power.dc_out': v.dc_output_power,
+    };
+    for (const [capability, value] of Object.entries(powers)) {
+      if (value !== null) await this._set(capability, value);
+    }
+    if (Object.values(powers).includes(null)) return;
     const net = v.dc_input_power + v.ac_input_power - v.ac_output_power - v.dc_output_power;
     await this._set('measure_power', net);
     // One "time remaining" register: towards empty when discharging, towards full when charging.
-    const remaining = formatMinutes(v.time_remaining_min);
-    await this._set('bluetti_time_to_empty', net < 0 ? remaining : '–');
-    await this._set('bluetti_time_to_full', net > 0 ? remaining : this._fullLabel(v.soc, 0));
+    if (v.time_remaining_min !== null) {
+      const remaining = formatMinutes(v.time_remaining_min);
+      await this._set('bluetti_time_to_empty', net < 0 ? remaining : '–');
+      await this._set('bluetti_time_to_full', net > 0 ? remaining : this._fullLabel(soc, 0));
+    }
     await this._updateBackup({
-      soc: v.soc <= 100 ? v.soc : null,
+      soc,
       load: v.ac_output_power + v.dc_output_power,
       onBattery: net < 0,
       bluettiMinutes: v.time_remaining_min,

@@ -79,5 +79,13 @@
     "fr": "Avec deux stations ou plus sur un même compte BLUETTI, l'une d'elles ne passe plus brièvement hors ligne avec le message « session expirée » quand la connexion est renouvelée.",
     "es": "Con dos o más estaciones en la misma cuenta de BLUETTI, ya no aparece una de ellas desconectada un momento con el mensaje \"sesión caducada\" cuando se renueva el inicio de sesión.",
     "it": "Con due o più power station sullo stesso account BLUETTI, nessuna va più offline per un attimo con il messaggio \"sessione scaduta\" quando l'accesso viene rinnovato."
+  },
+  "0.5.3": {
+    "en": "After switching an output, Homey always reads the power station again to confirm it, also when the cloud is slow. The Bluetooth fallback keeps working on models that do not report every value. The Sleep mode button is no longer removed because of a single incomplete report from the cloud.",
+    "nl": "Na het schakelen van een uitgang leest Homey het powerstation altijd opnieuw om het te bevestigen, ook als de cloud traag is. De Bluetooth-terugval blijft werken bij modellen die niet elke waarde doorgeven. De knop Slaapstand wordt niet meer verwijderd door één onvolledig bericht van de cloud.",
+    "de": "Nach dem Schalten eines Ausgangs liest Homey die Powerstation immer erneut, um es zu bestätigen, auch wenn die Cloud langsam ist. Der Bluetooth-Fallback funktioniert weiter bei Modellen, die nicht jeden Wert melden. Der Schalter Schlafmodus wird nicht mehr wegen einer einzigen unvollständigen Meldung der Cloud entfernt.",
+    "fr": "Après la commande d'une sortie, Homey relit toujours la station pour la confirmer, même quand le cloud est lent. Le secours Bluetooth continue de fonctionner sur les modèles qui ne transmettent pas toutes les valeurs. Le bouton Mode veille n'est plus supprimé à cause d'un seul rapport incomplet du cloud.",
+    "es": "Después de conmutar una salida, Homey vuelve a leer siempre la estación para confirmarlo, también cuando la nube va lenta. El respaldo por Bluetooth sigue funcionando en modelos que no informan de todos los valores. El botón Modo reposo ya no se elimina por un único informe incompleto de la nube.",
+    "it": "Dopo aver commutato un'uscita, Homey rilegge sempre la power station per confermarlo, anche quando il cloud è lento. Il ripiego Bluetooth continua a funzionare sui modelli che non riportano tutti i valori. Il pulsante Modalità sospensione non viene più rimosso a causa di un singolo rapporto incompleto del cloud."
   }
 }
