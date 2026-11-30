@@ -90,16 +90,20 @@ class BluettiApp extends Homey.App {
   }
 
   _onDeviceChanged(sn) {
+    this._silentRestarts = 0;
     const device = this._devices().find((d) => String(d.getData().id) === sn);
     if (device) device.onCloudNotification();
     else this.log(`Real-time notification for a power station not added to Homey (${maskSn(sn)})`);
   }
 
-  // A device saw its values change without notifications; at most once per 15 min.
+  // A device saw its values change without notifications; at most once per 15 min. After two
+  // reconnects that brought no notification (the cloud's push itself is down), once per hour.
   restartSilentRealtime() {
-    if (!this.realtime.running || Date.now() - (this._lastSilentRestart || 0) < 15 * 60000) return;
+    const gap = (this._silentRestarts || 0) >= 2 ? 60 * 60000 : 15 * 60000;
+    if (!this.realtime.running || Date.now() - (this._lastSilentRestart || 0) < gap) return;
     this._lastSilentRestart = Date.now();
-    this.log('Real-time link connected but silent (values changed without notifications), reconnecting');
+    this._silentRestarts = (this._silentRestarts || 0) + 1;
+    this.log(`Real-time link connected but silent (values changed without notifications), reconnecting (${this._silentRestarts} in a row)`);
     this.realtime.restart();
   }
 

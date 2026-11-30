@@ -106,3 +106,19 @@ test('a request that expired while another one refreshed the token retries with 
   await second;
   assert.strictEqual(refreshes, 1);
 });
+
+test('a token the gateway revoked early (msgCode 800) is refreshed and the request retried', async () => {
+  const cloud = makeCloud(null);
+  let refreshes = 0;
+  cloud._tokenRequest = async () => {
+    refreshes += 1;
+    return { access_token: 'new', refresh_token: 'r2', expires_in: 3600 };
+  };
+  cloud.getToken().refresh_token = 'r';
+  cloud._send = async (method, pathAndQuery, headers) => (headers.Authorization === 'new'
+    ? { ...OK, ok: true }
+    : { status: 200, ok: true, json: { msgCode: 800, message: '访问令牌已过期！' } });
+  const list = await cloud.getDeviceStates(['1']);
+  assert.strictEqual(refreshes, 1);
+  assert.strictEqual(list[0].sn, '1');
+});

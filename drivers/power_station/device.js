@@ -52,6 +52,9 @@ const CAPACITY_WH = {
 const BACKUP_EFFICIENCY = 0.9;
 // Below this load the estimate is meaningless (and would be days long).
 const BACKUP_MIN_LOAD_W = 5;
+// Pass-through readings differ by a watt or two between input and output: a net power within
+// this band is neither charging nor discharging.
+const NET_DEADBAND_W = 10;
 
 // Consecutive cloud failures before the device is shown as unavailable.
 const MAX_FAILURES = 3;
@@ -76,6 +79,27 @@ const BLE_SCAN_AUTO_OFF_MS = 60 * 60000;
 const KEEP_ON_SETTINGS = { ac: 'ac_keep_on', dc: 'dc_keep_on' };
 // Wait after the cloud reports the unit back online before trusting its values.
 const RECONNECT_SETTLE_MS = 10000;
+// Re-read interval while the cloud still sends its offline placeholder after a reconnect.
+const PLACEHOLDER_RETRY_MS = 30000;
+// A short outage (the Bluetooth fallback covers it) gets no Timeline entry.
+const OFFLINE_NOTIFY_MS = 10 * 60000;
+// A placeholder that lasts longer means the unit lost the cloud without the cloud noticing yet:
+// read over Bluetooth meanwhile.
+const PLACEHOLDER_BLE_AFTER_MS = 3 * 60000;
+// The cloud can report 0 W for every power while an output is on and loaded (seen since
+// 2026-11-28 on the global data centre). Read the powers over Bluetooth this often meanwhile.
+const POWER_TOPUP_MS = 5 * 60000;
+// When Bluetooth also reads 0 W (an output on with nothing connected, the normal idle state),
+// check only this often: once the cloud reports powers again this case looks the same.
+const POWER_TOPUP_IDLE_MS = 10 * 60000;
+// How long a Bluetooth power reading stays on screen while the cloud's powers are known stale
+// (a phone holding the Bluetooth link can delay the next read).
+const POWER_HOLD_MS = 30 * 60000;
+// Powers that do not move at all for this long, with an output on, are treated the same way:
+// the cloud also froze them at one value for hours (bluetti-community#123).
+const POWER_FROZEN_MS = 30 * 60000;
+// Bluetooth and cloud powers this close count as agreeing: a steady load, not a frozen cloud.
+const POWER_AGREE_W = 10;
 // Coalesce bursts of real-time notifications into one read.
 const NOTIFY_DEBOUNCE_MS = 1500;
 // Safety-net polling while the real-time link is connected.
@@ -159,6 +183,24 @@ class PowerStationDevice extends Homey.Device {
     if (this.getSetting('timeline_notifications') === false) return;
     const excerpt = this.homey.__(key, { name: this.getName(), ...extra });
     this.homey.notifications.createNotification({ excerpt }).catch(this.error);
+  }
+
+  // "Went offline" goes to the Timeline only once the outage lasts OFFLINE_NOTIFY_MS, and
+  // "back online" only after that notice; the Flow cards still fire on every change.
+  _noteOfflineForTimeline(online) {
+    if (!online) {
+      if (this._offlineNotifyTimer || this._offlineNotified) return;
+      this._offlineNotifyTimer = this.homey.setTimeout(() => {
+        this._offlineNotifyTimer = null;
+        this._offlineNotified = true;
+        this._notify(this.getSetting('ble_fallback') ? 'timeline.offline_ble' : 'timeline.offline');
+      }, OFFLINE_NOTIFY_MS);
+      return;
+    }
+    if (this._offlineNotifyTimer) this.homey.clearTimeout(this._offlineNotifyTimer);
+    this._offlineNotifyTimer = null;
+    if (this._offlineNotified) this._notify('timeline.online');
+    this._offlineNotified = false;
   }
 
   // ── Diagnostics ────────────────────────────────────────────────────────────
@@ -349,10 +391,10 @@ class PowerStationDevice extends Homey.Device {
       if (previous !== null) {
         const card = online ? this.homey.app.cameOnlineTrigger : this.homey.app.wentOfflineTrigger;
         card.trigger(this).catch(this.error);
-        if (online) this._notify('timeline.online');
-        else this._notify(this.getSetting('ble_fallback') ? 'timeline.offline_ble' : 'timeline.offline');
+        this._noteOfflineForTimeline(online);
       }
       if (online && previous === false) {
+        this._skipWorkModeOnce = true;
         // The first payload after reconnecting is half-filled (offline defaults such as working
         // mode 3 and 0 W). Keep the current values and read again once the unit has reported.
         this.log('Back online: waiting for the first full report');
@@ -365,6 +407,29 @@ class PowerStationDevice extends Homey.Device {
       await this._setOffline(this.homey.__('errors.offline'));
       return;
     }
+    const states = {};
+    const entries = {};
+    for (const entry of product.stateList || []) {
+      if (!entry || !entry.fnCode) continue;
+      states[entry.fnCode] = entry.fnValue;
+      entries[entry.fnCode] = entry;
+    }
+    // Right after a reconnect the cloud can send its offline placeholder (0 %, 0 W, AC off) for a
+    // few minutes. Applying it would raise Homey's low-battery alarm and fire false output triggers:
+    // keep the current values (and Bluetooth) until the unit has really reported.
+    if (isPlaceholder(states)) {
+      if (!this._placeholderSince) {
+        this._placeholderSince = Date.now();
+        this.log('Cloud data is still the offline placeholder, keeping the current values');
+      }
+      // The working mode in the first full report after it is often still the placeholder's.
+      this._skipWorkModeOnce = true;
+      this.restartPolling(PLACEHOLDER_RETRY_MS);
+      if (Date.now() - this._placeholderSince >= PLACEHOLDER_BLE_AFTER_MS) await this._bleFallback();
+      return;
+    }
+    this._placeholderSince = null;
+
     if (this._viaBle) {
       this._viaBle = false;
       this.log('Cloud is back, leaving Bluetooth fallback');
@@ -377,15 +442,9 @@ class PowerStationDevice extends Homey.Device {
       await this.setSettings({ model: String(product.model) }).catch(this.error);
     }
 
-    const states = {};
-    const entries = {};
-    for (const entry of product.stateList || []) {
-      if (!entry || !entry.fnCode) continue;
-      states[entry.fnCode] = entry.fnValue;
-      entries[entry.fnCode] = entry;
-    }
-
+    const blePowers = this._blePowersIfCloudStale(states);
     for (const [fnCode, capability] of Object.entries(NUMERIC_MAP)) {
+      if (blePowers && capability.startsWith('measure_power.')) continue;
       const value = toNumber(states[fnCode]);
       if (value !== null) await this._set(capability, value);
     }
@@ -405,12 +464,12 @@ class PowerStationDevice extends Homey.Device {
     const gridIn = toNumber(states.GridAllTotalPower);
     const acOut = toNumber(states.ACLoadAllTotalPower);
     const dcOut = toNumber(states.DCLoadAllTotalPower);
-    if ([pvIn, gridIn, acOut, dcOut].some((v) => v !== null)) {
+    if (!blePowers && [pvIn, gridIn, acOut, dcOut].some((v) => v !== null)) {
       // Positive = battery charging, negative = discharging (conversion losses ignored).
       const net = (pvIn || 0) + (gridIn || 0) - (acOut || 0) - (dcOut || 0);
       await this._set('measure_power', net);
       await this._updateBackup({
-        soc, load: (acOut || 0) + (dcOut || 0), onBattery: net < 0, bluettiMinutes: dsg,
+        soc, load: (acOut || 0) + (dcOut || 0), onBattery: net < -NET_DEADBAND_W, bluettiMinutes: dsg,
       });
     }
 
@@ -433,12 +492,66 @@ class PowerStationDevice extends Homey.Device {
       await this._setOutputState(output, String(states[fnCode]) === '1', 'cloud');
     }
 
-    if (states.SetCtrlWorkMode !== undefined) {
+    if (this._skipWorkModeOnce) {
+      this._skipWorkModeOnce = false;
+    } else if (states.SetCtrlWorkMode !== undefined) {
       const mode = this._workModeLabel(entries.SetCtrlWorkMode);
       const previousMode = this.getCapabilityValue('bluetti_work_mode');
       if (previousMode && previousMode !== '–' && previousMode !== mode) this.log(`Working mode changed: ${previousMode} → ${mode}`);
       await this._set('bluetti_work_mode', mode);
     }
+  }
+
+  // True when the powers on screen come from a recent Bluetooth read because the cloud reports
+  // 0 W everywhere, or the same powers for POWER_FROZEN_MS, while an output is on.
+  // Reads over Bluetooth every POWER_TOPUP_MS, or POWER_TOPUP_IDLE_MS while Bluetooth also reads 0 W.
+  _blePowersIfCloudStale(states) {
+    const powers = ['PVAllTotalPower', 'GridAllTotalPower', 'ACLoadAllTotalPower', 'DCLoadAllTotalPower'];
+    const values = powers.map((fnCode) => toNumber(states[fnCode]));
+    const signature = values.join(',');
+    if (signature !== this._powerSignature) {
+      this._powerSignature = signature;
+      this._powerSignatureSince = Date.now();
+    }
+    const allZero = values.every((v) => v === 0);
+    const frozen = values.some((v) => v) && Date.now() - this._powerSignatureSince >= POWER_FROZEN_MS;
+    const outputOn = String(states.SetCtrlAc) === '1' || String(states.SetCtrlDc) === '1';
+    if (!(allZero || frozen) || !outputOn || !this.getSetting('ble_fallback')) {
+      if (this._blePowersLogged) this.log('Cloud reports the powers again');
+      this._blePowersLogged = false;
+      return false;
+    }
+    if (!this._blePowersLogged) {
+      this._blePowersLogged = true;
+      this.log(allZero
+        ? 'Cloud reports 0 W with an output on, reading the powers over Bluetooth'
+        : `Cloud powers unchanged for ${POWER_FROZEN_MS / 60000} min (${signature} W), reading them over Bluetooth`);
+    }
+    const interval = this._bleLastLoad === 0 ? POWER_TOPUP_IDLE_MS : POWER_TOPUP_MS;
+    // A minute of slack: polls come every 5 min too, and one landing a few seconds early
+    // would otherwise push the read to the next poll (10 min).
+    const due = Date.now() - (this._bleLastOk || 0) >= interval - 60000;
+    if (due && !this._bleBusy && Date.now() >= (this._bleBackoffUntil || 0)) {
+      // Not awaited: a Bluetooth read takes 5-16 s and the rest of the cloud data should not wait.
+      this._bleRead().then((ble) => {
+        if (allZero || !ble) return;
+        // A steady load (a router, a NAS) also keeps the cloud's powers unchanged: if Bluetooth
+        // reads the same, trust the cloud again for another POWER_FROZEN_MS.
+        const read = [ble.dc_input_power, ble.ac_input_power, ble.ac_output_power, ble.dc_output_power];
+        if (read.every((v, i) => v !== null && Math.abs(v - values[i]) <= POWER_AGREE_W)) {
+          this._powerSignatureSince = Date.now();
+          this._blePowersLogged = false;
+          this.log('Bluetooth reads the same powers as the cloud: a steady load, trusting the cloud again');
+        }
+      }).catch((err) => {
+        this._stats.bleFails += 1;
+        this._noteError(err);
+        this.error('Bluetooth power read failed:', err.message);
+        this._bleBackoffUntil = Date.now() + BLE_BACKOFF_MS;
+      });
+    }
+    // Keep the cloud's stale powers off screen while a Bluetooth read is running or recent.
+    return Boolean(this._bleBusy || (this._bleLastOk && Date.now() - this._bleLastOk < POWER_HOLD_MS));
   }
 
   _workModeLabel(entry) {
@@ -657,19 +770,24 @@ class PowerStationDevice extends Homey.Device {
     for (const [capability, value] of Object.entries(powers)) {
       if (value !== null) await this._set(capability, value);
     }
+    this._bleLastLoad = v.ac_output_power === null || v.dc_output_power === null
+      ? null : v.ac_output_power + v.dc_output_power;
     if (Object.values(powers).includes(null)) return;
     const net = v.dc_input_power + v.ac_input_power - v.ac_output_power - v.dc_output_power;
     await this._set('measure_power', net);
-    // One "time remaining" register: towards empty when discharging, towards full when charging.
+    // One "time remaining" register: towards full when charging, otherwise towards empty. The
+    // unit (and the cloud's DsgFullTime) also give the towards-empty value in pass-through, as the
+    // BLUETTI app shows it: keep it, so the value does not flip between cloud and Bluetooth reads.
     if (v.time_remaining_min !== null) {
       const remaining = formatMinutes(v.time_remaining_min);
-      await this._set('bluetti_time_to_empty', net < 0 ? remaining : '–');
-      await this._set('bluetti_time_to_full', net > 0 ? remaining : this._fullLabel(soc, 0));
+      const charging = net > NET_DEADBAND_W;
+      await this._set('bluetti_time_to_empty', charging ? '–' : remaining);
+      await this._set('bluetti_time_to_full', charging ? remaining : this._fullLabel(soc, 0));
     }
     await this._updateBackup({
       soc,
       load: v.ac_output_power + v.dc_output_power,
-      onBattery: net < 0,
+      onBattery: net < -NET_DEADBAND_W,
       bluettiMinutes: v.time_remaining_min,
     });
   }
@@ -826,10 +944,12 @@ class PowerStationDevice extends Homey.Device {
     if (this._notifyTimer) this.homey.clearTimeout(this._notifyTimer);
     if (this._bleScanTimer) this.homey.clearTimeout(this._bleScanTimer);
     if (this._bleScanOffTimer) this.homey.clearTimeout(this._bleScanOffTimer);
+    if (this._offlineNotifyTimer) this.homey.clearTimeout(this._offlineNotifyTimer);
     this._pollTimer = null;
     this._notifyTimer = null;
     this._bleScanTimer = null;
     this._bleScanOffTimer = null;
+    this._offlineNotifyTimer = null;
   }
 
   async onDeleted() {
@@ -851,6 +971,15 @@ function toNumber(value) {
 }
 
 // 1986 → "1d 9h 6m"; 0 means "not applicable" (not charging / not discharging).
+// The cloud's stand-in report for a unit that just reconnected: everything zero. A unit with a
+// truly empty battery is switched off, so it never sends this while online.
+function isPlaceholder(states) {
+  const zero = (fnCode) => toNumber(states[fnCode]) === 0;
+  return zero('SOC') && zero('DsgFullTime') && zero('ChgFullTime')
+    && ['PVAllTotalPower', 'GridAllTotalPower', 'ACLoadAllTotalPower', 'DCLoadAllTotalPower']
+      .every((fnCode) => states[fnCode] === undefined || zero(fnCode));
+}
+
 function formatMinutes(total) {
   const minutes = Math.round(total);
   if (minutes <= 0) return '–';

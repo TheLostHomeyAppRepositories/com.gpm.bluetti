@@ -36,3 +36,14 @@ test('restart during connect opens a single WebSocket', { timeout: 5000 }, async
   server.close();
   assert.strictEqual(connections, 1);
 });
+
+test('notifications name the serial nested or flat', () => {
+  const stomp = new BluettiStomp({ getConnectInfo: async () => ({}), log: () => {}, error: () => {} });
+  const seen = [];
+  stomp.on('deviceChanged', (sn) => seen.push(sn));
+  stomp._onNotify(JSON.stringify({ data: { message: { deviceSn: 'A1' } } }));
+  stomp._onNotify(JSON.stringify({ message: 'OK', data: { deviceSn: 'B2' } }));
+  stomp._onNotify(JSON.stringify({ message: 'OK', data: null }));
+  stomp._onNotify(JSON.stringify({ data: 'x' }));
+  assert.deepStrictEqual(seen, ['A1', 'B2']);
+});
