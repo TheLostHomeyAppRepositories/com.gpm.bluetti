@@ -100,6 +100,13 @@ const POWER_HOLD_MS = 30 * 60000;
 const POWER_FROZEN_MS = 30 * 60000;
 // Bluetooth and cloud powers this close count as agreeing: a steady load, not a frozen cloud.
 const POWER_AGREE_W = 10;
+// The unit's last report in the cloud (getDeviceLastAlive) is asked at most this often; the unit
+// refreshes it about every 30 s, so two asks this far apart with the same timestamp mean it stopped.
+const LAST_ALIVE_MIN_MS = 60000;
+// After a failed ask (endpoint gone or refused), use Bluetooth for this long before asking again.
+const LAST_ALIVE_BACKOFF_MS = 60 * 60000;
+// Powers from the last report stay on screen this long without a newer one.
+const LAST_ALIVE_HOLD_MS = 10 * 60000;
 // Coalesce bursts of real-time notifications into one read.
 const NOTIFY_DEBOUNCE_MS = 1500;
 // Safety-net polling while the real-time link is connected.
@@ -207,7 +214,8 @@ class PowerStationDevice extends Homey.Device {
 
   _resetStats() {
     this._stats = {
-      since: Date.now(), polls: 0, pollFails: 0, notifies: 0, bleReads: 0, bleFails: 0, lastError: null,
+      since: Date.now(), polls: 0, pollFails: 0, notifies: 0, bleReads: 0, bleFails: 0,
+      lastAliveReads: 0, lastAliveFails: 0, lastError: null,
     };
   }
 
@@ -222,6 +230,7 @@ class PowerStationDevice extends Homey.Device {
     this.log(`Summary (${minutes} min): cloudPolls=${st.polls} cloudFails=${st.pollFails}`
       + ` realtimeNotifies=${st.notifies} realtime=${this.homey.app.realtime.connected ? 'up' : 'down'}`
       + ` restHost=${this.cloud.restHost()}`
+      + ` lastAliveReads=${st.lastAliveReads} lastAliveFails=${st.lastAliveFails}`
       + ` bleReads=${st.bleReads} bleFails=${st.bleFails} viaBle=${Boolean(this._viaBle)}`
       + ` online=${this._online} soc=${this.getCapabilityValue('measure_battery')}`
       + ` mode=${this.getCapabilityValue('bluetti_work_mode')}`
@@ -442,9 +451,9 @@ class PowerStationDevice extends Homey.Device {
       await this.setSettings({ model: String(product.model) }).catch(this.error);
     }
 
-    const blePowers = this._blePowersIfCloudStale(states);
+    const stalePowers = this._stalePowers(states);
     for (const [fnCode, capability] of Object.entries(NUMERIC_MAP)) {
-      if (blePowers && capability.startsWith('measure_power.')) continue;
+      if (stalePowers && capability.startsWith('measure_power.')) continue;
       const value = toNumber(states[fnCode]);
       if (value !== null) await this._set(capability, value);
     }
@@ -464,7 +473,7 @@ class PowerStationDevice extends Homey.Device {
     const gridIn = toNumber(states.GridAllTotalPower);
     const acOut = toNumber(states.ACLoadAllTotalPower);
     const dcOut = toNumber(states.DCLoadAllTotalPower);
-    if (!blePowers && [pvIn, gridIn, acOut, dcOut].some((v) => v !== null)) {
+    if (!stalePowers && [pvIn, gridIn, acOut, dcOut].some((v) => v !== null)) {
       // Positive = battery charging, negative = discharging (conversion losses ignored).
       const net = (pvIn || 0) + (gridIn || 0) - (acOut || 0) - (dcOut || 0);
       await this._set('measure_power', net);
@@ -502,10 +511,10 @@ class PowerStationDevice extends Homey.Device {
     }
   }
 
-  // True when the powers on screen come from a recent Bluetooth read because the cloud reports
-  // 0 W everywhere, or the same powers for POWER_FROZEN_MS, while an output is on.
-  // Reads over Bluetooth every POWER_TOPUP_MS, or POWER_TOPUP_IDLE_MS while Bluetooth also reads 0 W.
-  _blePowersIfCloudStale(states) {
+  // True when the cloud's powers are stale (0 W everywhere, or the same powers for POWER_FROZEN_MS,
+  // while an output is on) and the powers on screen come from elsewhere: first the unit's last
+  // report in the cloud (getDeviceLastAlive), then Bluetooth when that is unavailable or stopped.
+  _stalePowers(states) {
     const powers = ['PVAllTotalPower', 'GridAllTotalPower', 'ACLoadAllTotalPower', 'DCLoadAllTotalPower'];
     const values = powers.map((fnCode) => toNumber(states[fnCode]));
     const signature = values.join(',');
@@ -516,16 +525,125 @@ class PowerStationDevice extends Homey.Device {
     const allZero = values.every((v) => v === 0);
     const frozen = values.some((v) => v) && Date.now() - this._powerSignatureSince >= POWER_FROZEN_MS;
     const outputOn = String(states.SetCtrlAc) === '1' || String(states.SetCtrlDc) === '1';
-    if (!(allZero || frozen) || !outputOn || !this.getSetting('ble_fallback')) {
-      if (this._blePowersLogged) this.log('Cloud reports the powers again');
+    if (!(allZero || frozen) || !outputOn) {
+      if (this._stalePowersLogged) this.log('Cloud reports the powers again');
+      this._stalePowersLogged = false;
       this._blePowersLogged = false;
+      this._lastAliveAppliedAt = 0;
+      this._stopLastAliveTimer();
       return false;
     }
+    if (!this._stalePowersLogged) {
+      this._stalePowersLogged = true;
+      this.log(allZero
+        ? 'Cloud reports 0 W with an output on, reading the powers from the unit\'s last report'
+        : `Cloud powers unchanged for ${POWER_FROZEN_MS / 60000} min (${signature} W), checking the unit's last report`);
+    }
+
+    if (Date.now() >= (this._lastAliveBackoffUntil || 0)) {
+      this._staleValues = values;
+      this._staleAllZero = allZero;
+      this._askLastAlive();
+      // The unit refreshes its last report about every 30 s, while polls can be 5 min apart
+      // (real-time link up): ask it on its own timer meanwhile.
+      if (!this._lastAliveTimer) {
+        this._lastAliveTimer = this.homey.setInterval(() => this._askLastAlive(), LAST_ALIVE_MIN_MS);
+      }
+      if (this._lastAliveBusy || this._lastAliveFresh()) return true;
+    } else {
+      this._stopLastAliveTimer();
+    }
+    return this._blePowers(values, allZero);
+  }
+
+  _askLastAlive() {
+    if (this._deleted || this._lastAliveBusy || Date.now() < (this._lastAliveBackoffUntil || 0)) return;
+    // A few seconds of slack, so the timer and a poll do not skip each other.
+    if (Date.now() - (this._lastAliveAskedAt || 0) < LAST_ALIVE_MIN_MS - 5000) return;
+    // Not awaited: the rest of the cloud data should not wait for it.
+    this._lastAliveBusy = this._readLastAlive(this._staleValues, this._staleAllZero).finally(() => {
+      this._lastAliveBusy = null;
+    });
+  }
+
+  _stopLastAliveTimer() {
+    if (this._lastAliveTimer) this.homey.clearInterval(this._lastAliveTimer);
+    this._lastAliveTimer = null;
+  }
+
+  _lastAliveFresh() {
+    return Boolean(this._lastAliveAppliedAt && Date.now() - this._lastAliveAppliedAt < LAST_ALIVE_HOLD_MS);
+  }
+
+  // Applies the powers of the unit's last report when it is new. Never logs the whole answer.
+  async _readLastAlive(cloudValues, allZero) {
+    this._lastAliveAskedAt = Date.now();
+    let data;
+    try {
+      data = await this.cloud.getDeviceLastAlive(this.sn);
+      this._stats.lastAliveReads += 1;
+    } catch (err) {
+      this._stats.lastAliveFails += 1;
+      this._noteError(err);
+      this._lastAliveAppliedAt = 0;
+      this._lastAliveBackoffUntil = Date.now() + LAST_ALIVE_BACKOFF_MS;
+      this._stopLastAliveTimer();
+      this.log(`Cannot read the unit's last report (${err.message}); asking again in`
+        + ` ${LAST_ALIVE_BACKOFF_MS / 60000} min${this.getSetting('ble_fallback') ? ', Bluetooth meanwhile' : ''}`);
+      return;
+    }
+    const stamp = data && data.timestamp ? String(data.timestamp) : null;
+    const read = data && data.allFieldIsNull !== true
+      ? [data.powerPvIn, data.powerGridIn, data.powerAcOut, data.powerDcOut].map(toNumber)
+      : null;
+    // The timestamp is in the account's local time without an offset: only compare it, never parse it.
+    const isNew = stamp !== null && (this._lastAliveStamp === undefined || stamp !== this._lastAliveStamp);
+    this._lastAliveStamp = stamp;
+    if (isNew) this._lastAliveStampSeenAt = Date.now();
+    if (this.detailedLog) {
+      const age = this._lastAliveStampSeenAt ? Math.round((Date.now() - this._lastAliveStampSeenAt) / 1000) : null;
+      this.log(`Unit's last report: ${read ? `grid ${read[1]} W, AC ${read[2]} W, PV ${read[0]} W, DC ${read[3]} W` : 'empty'}`
+        + ` (${isNew ? 'new' : `unchanged for ${age} s`})`);
+    }
+    if (!read || read.some((v) => v === null) || !isNew) {
+      if (this._lastAliveAppliedAt) {
+        this.log(`The unit's last report stopped updating${this.getSetting('ble_fallback') ? ', reading the powers over Bluetooth' : ''}`);
+      }
+      this._lastAliveAppliedAt = 0;
+      return;
+    }
+    if (!allZero && read.every((v, i) => Math.abs(v - cloudValues[i]) <= POWER_AGREE_W)) {
+      // A steady load also keeps the cloud's powers unchanged: the cloud is right after all.
+      this._powerSignatureSince = Date.now();
+      this._stalePowersLogged = false;
+      this.log('The unit\'s last report has the same powers as the cloud: a steady load, trusting the cloud again');
+      this._stopLastAliveTimer();
+      return;
+    }
+    const [pvIn, gridIn, acOut, dcOut] = read;
+    if (!this._lastAliveAppliedAt) this.log(`Powers from the unit's last report: grid ${gridIn} W, AC ${acOut} W, PV ${pvIn} W, DC ${dcOut} W`);
+    this._lastAliveAppliedAt = Date.now();
+    await this._set('measure_power.pv_in', pvIn);
+    await this._set('measure_power.grid_in', gridIn);
+    await this._set('measure_power.ac_out', acOut);
+    await this._set('measure_power.dc_out', dcOut);
+    const net = pvIn + gridIn - acOut - dcOut;
+    await this._set('measure_power', net);
+    await this._updateBackup({
+      soc: this.getCapabilityValue('measure_battery'),
+      load: acOut + dcOut,
+      onBattery: net < -NET_DEADBAND_W,
+      bluettiMinutes: this.getCapabilityValue('bluetti_discharge_time'),
+    });
+  }
+
+  // Bluetooth reads for the powers while the cloud's are stale and its last report is not usable.
+  // Reads every POWER_TOPUP_MS, or POWER_TOPUP_IDLE_MS while Bluetooth also reads 0 W.
+  _blePowers(values, allZero) {
+    if (!this.getSetting('ble_fallback')) return false;
     if (!this._blePowersLogged) {
       this._blePowersLogged = true;
-      this.log(allZero
-        ? 'Cloud reports 0 W with an output on, reading the powers over Bluetooth'
-        : `Cloud powers unchanged for ${POWER_FROZEN_MS / 60000} min (${signature} W), reading them over Bluetooth`);
+      this.log('Reading the powers over Bluetooth');
     }
     const interval = this._bleLastLoad === 0 ? POWER_TOPUP_IDLE_MS : POWER_TOPUP_MS;
     // A minute of slack: polls come every 5 min too, and one landing a few seconds early
@@ -540,7 +658,7 @@ class PowerStationDevice extends Homey.Device {
         const read = [ble.dc_input_power, ble.ac_input_power, ble.ac_output_power, ble.dc_output_power];
         if (read.every((v, i) => v !== null && Math.abs(v - values[i]) <= POWER_AGREE_W)) {
           this._powerSignatureSince = Date.now();
-          this._blePowersLogged = false;
+          this._stalePowersLogged = false;
           this.log('Bluetooth reads the same powers as the cloud: a steady load, trusting the cloud again');
         }
       }).catch((err) => {
@@ -945,6 +1063,7 @@ class PowerStationDevice extends Homey.Device {
     if (this._bleScanTimer) this.homey.clearTimeout(this._bleScanTimer);
     if (this._bleScanOffTimer) this.homey.clearTimeout(this._bleScanOffTimer);
     if (this._offlineNotifyTimer) this.homey.clearTimeout(this._offlineNotifyTimer);
+    this._stopLastAliveTimer();
     this._pollTimer = null;
     this._notifyTimer = null;
     this._bleScanTimer = null;

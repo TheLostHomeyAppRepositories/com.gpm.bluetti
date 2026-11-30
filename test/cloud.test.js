@@ -122,3 +122,15 @@ test('a token the gateway revoked early (msgCode 800) is refreshed and the reque
   assert.strictEqual(refreshes, 1);
   assert.strictEqual(list[0].sn, '1');
 });
+
+test('the last report is asked with deviceSn in a POST body', async () => {
+  const cloud = makeCloud(null);
+  let seen;
+  cloud._send = async (method, pathAndQuery, headers, body) => {
+    seen = { method, pathAndQuery, body: JSON.parse(body) };
+    return { status: 200, ok: true, json: { msgCode: 0, data: { timestamp: '2026-11-29 23:43:02', powerAcOut: '206' } } };
+  };
+  const data = await cloud.getDeviceLastAlive('EL30V2X');
+  assert.deepStrictEqual(seen, { method: 'POST', pathAndQuery: '/realtime/v1/getDeviceLastAlive', body: { deviceSn: 'EL30V2X' } });
+  assert.strictEqual(data.powerAcOut, '206');
+});
