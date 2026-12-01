@@ -1155,6 +1155,7 @@ class PowerStationDevice extends Homey.Device {
       // Settings are saved after this handler returns.
       this.homey.setTimeout(() => {
         this._bleBackoffUntil = 0;
+        this._lastAliveAskedAt = 0; // back to the cloud: ask the unit's last report right away
         this._startBlePowerTimer();
         this.restartPolling(1000);
       }, 500);
