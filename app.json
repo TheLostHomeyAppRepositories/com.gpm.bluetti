@@ -1,7 +1,7 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.gpm.bluetti",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "compatibility": ">=12.0.0",
   "sdk": 3,
   "platforms": [
@@ -1025,6 +1025,73 @@
                 "fr": "Quand le Wi-Fi ou le cloud BLUETTI est indisponible, Homey lit le niveau de batterie, la puissance, le temps restant et les sorties AC/DC/ECO directement sur la station d'énergie via Bluetooth, et commande aussi ces sorties via Bluetooth. Homey doit être à portée Bluetooth, et l'application BLUETTI ne doit pas être connectée en Bluetooth à la station au même moment. L'activation lance immédiatement une lecture de test. Testé avec l'Elite 30 V2.",
                 "es": "Cuando el wifi o la nube de BLUETTI no funcionan, Homey lee el nivel de batería, la potencia, el tiempo restante y las salidas AC/DC/ECO directamente de la estación de energía por Bluetooth, y también conmuta esas salidas por Bluetooth. Homey debe estar al alcance del Bluetooth y la app de BLUETTI no debe estar conectada por Bluetooth a la estación al mismo tiempo. Al activarlo se hace una lectura de prueba enseguida. Probado con la Elite 30 V2.",
                 "it": "Quando il Wi-Fi o il cloud BLUETTI non sono disponibili, Homey legge livello della batteria, potenza, tempo residuo e uscite AC/DC/ECO direttamente dalla power station via Bluetooth, e comanda anche queste uscite via Bluetooth. Homey deve essere nel raggio del Bluetooth e l'app BLUETTI non deve essere collegata via Bluetooth alla power station nello stesso momento. All'attivazione viene eseguita subito una lettura di prova. Testato con la Elite 30 V2."
+              }
+            },
+            {
+              "id": "ble_power_interval",
+              "type": "dropdown",
+              "value": "0",
+              "label": {
+                "en": "Power readings",
+                "nl": "Vermogensmetingen",
+                "de": "Leistungswerte",
+                "fr": "Mesures de puissance",
+                "es": "Lecturas de potencia",
+                "it": "Letture di potenza"
+              },
+              "values": [
+                {
+                  "id": "0",
+                  "label": {
+                    "en": "From the cloud",
+                    "nl": "Uit de cloud",
+                    "de": "Aus der Cloud",
+                    "fr": "Depuis le cloud",
+                    "es": "Desde la nube",
+                    "it": "Dal cloud"
+                  }
+                },
+                {
+                  "id": "30",
+                  "label": {
+                    "en": "Bluetooth, every 30 seconds",
+                    "nl": "Bluetooth, elke 30 seconden",
+                    "de": "Bluetooth, alle 30 Sekunden",
+                    "fr": "Bluetooth, toutes les 30 secondes",
+                    "es": "Bluetooth, cada 30 segundos",
+                    "it": "Bluetooth, ogni 30 secondi"
+                  }
+                },
+                {
+                  "id": "60",
+                  "label": {
+                    "en": "Bluetooth, every minute",
+                    "nl": "Bluetooth, elke minuut",
+                    "de": "Bluetooth, jede Minute",
+                    "fr": "Bluetooth, toutes les minutes",
+                    "es": "Bluetooth, cada minuto",
+                    "it": "Bluetooth, ogni minuto"
+                  }
+                },
+                {
+                  "id": "300",
+                  "label": {
+                    "en": "Bluetooth, every 5 minutes",
+                    "nl": "Bluetooth, elke 5 minuten",
+                    "de": "Bluetooth, alle 5 Minuten",
+                    "fr": "Bluetooth, toutes les 5 minutes",
+                    "es": "Bluetooth, cada 5 minutos",
+                    "it": "Bluetooth, ogni 5 minuti"
+                  }
+                }
+              ],
+              "hint": {
+                "en": "Where the power readings come from. From the cloud, they lag 30-90 seconds while BLUETTI's real-time service is down. Bluetooth reads them directly from the power station: Homey must be within range, the power station must have no Bluetooth connection password set in the BLUETTI app, and while a read runs (5-15 s) the BLUETTI app cannot connect over Bluetooth. The AC, DC and ECO switches are then also sent over Bluetooth (through the cloud if Bluetooth fails); sleep mode and battery level still use the cloud. If a Bluetooth read fails, the cloud values are used.",
+                "nl": "Waar de vermogensmetingen vandaan komen. Uit de cloud lopen ze 30-90 seconden achter zolang de realtimedienst van BLUETTI uitvalt. Bluetooth leest ze rechtstreeks uit het powerstation: Homey moet binnen bereik zijn, er mag geen Bluetooth-verbindingswachtwoord ingesteld zijn in de BLUETTI-app, en tijdens een uitlezing (5-15 s) kan de BLUETTI-app geen Bluetooth-verbinding maken. De AC-, DC- en ECO-schakelaars worden dan ook via Bluetooth verstuurd (via de cloud als Bluetooth mislukt); slaapstand en batterijniveau gaan nog via de cloud. Mislukt een Bluetooth-uitlezing, dan worden de cloudwaarden gebruikt.",
+                "de": "Woher die Leistungswerte kommen. Aus der Cloud hinken sie 30-90 Sekunden hinterher, solange der Echtzeitdienst von BLUETTI ausfällt. Bluetooth liest sie direkt von der Powerstation: Homey muss in Reichweite sein, in der BLUETTI-App darf kein Bluetooth-Verbindungspasswort gesetzt sein, und während eines Abrufs (5-15 s) kann sich die BLUETTI-App nicht per Bluetooth verbinden. Die AC-, DC- und ECO-Schalter werden dann ebenfalls per Bluetooth gesendet (über die Cloud, falls Bluetooth fehlschlägt); Schlafmodus und Akkustand laufen weiter über die Cloud. Schlägt ein Bluetooth-Abruf fehl, werden die Cloud-Werte verwendet.",
+                "fr": "D'où viennent les mesures de puissance. Depuis le cloud, elles ont 30 à 90 secondes de retard tant que le service temps réel de BLUETTI est en panne. Le Bluetooth les lit directement sur la station : Homey doit être à portée, aucun mot de passe de connexion Bluetooth ne doit être défini dans l'application BLUETTI, et pendant une lecture (5-15 s) l'application BLUETTI ne peut pas se connecter en Bluetooth. Les interrupteurs AC, DC et ECO sont alors aussi envoyés en Bluetooth (par le cloud si le Bluetooth échoue) ; le mode veille et le niveau de batterie passent toujours par le cloud. Si une lecture Bluetooth échoue, les valeurs du cloud sont utilisées.",
+                "es": "De dónde vienen las lecturas de potencia. Desde la nube llegan con 30-90 segundos de retraso mientras el servicio en tiempo real de BLUETTI no funcione. Bluetooth las lee directamente de la estación: Homey debe estar al alcance, no debe haber contraseña de conexión Bluetooth configurada en la app de BLUETTI y, durante una lectura (5-15 s), la app de BLUETTI no puede conectarse por Bluetooth. Los interruptores AC, DC y ECO también se envían entonces por Bluetooth (por la nube si Bluetooth falla); el modo reposo y el nivel de batería siguen usando la nube. Si una lectura Bluetooth falla, se usan los valores de la nube.",
+                "it": "Da dove arrivano le letture di potenza. Dal cloud arrivano con 30-90 secondi di ritardo finché il servizio in tempo reale di BLUETTI non funziona. Il Bluetooth le legge direttamente dalla power station: Homey deve essere nel raggio, nell'app BLUETTI non deve essere impostata una password di connessione Bluetooth e durante una lettura (5-15 s) l'app BLUETTI non può collegarsi via Bluetooth. Gli interruttori AC, DC ed ECO vengono allora inviati anche via Bluetooth (tramite il cloud se il Bluetooth non riesce); modalità sospensione e livello della batteria usano ancora il cloud. Se una lettura Bluetooth non riesce, vengono usati i valori del cloud."
               }
             },
             {

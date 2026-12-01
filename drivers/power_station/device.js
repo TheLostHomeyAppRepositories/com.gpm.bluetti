@@ -107,6 +107,12 @@ const LAST_ALIVE_MIN_MS = 60000;
 const LAST_ALIVE_BACKOFF_MS = 60 * 60000;
 // Powers from the last report stay on screen this long without a newer one.
 const LAST_ALIVE_HOLD_MS = 10 * 60000;
+// After a command sent over Bluetooth, or one the cloud did not confirm in time, the cloud (and the
+// unit) can still report the old state for a while: keep the switch as commanded this long, so it
+// does not flip back and invite a second tap. Only then does a disagreeing state count.
+const COMMAND_HOLD_MS = 2 * 60000;
+// Re-reads after a command the cloud did not confirm in time.
+const UNCONFIRMED_REREAD_MS = [20000, 45000, 90000];
 // Coalesce bursts of real-time notifications into one read.
 const NOTIFY_DEBOUNCE_MS = 1500;
 // Safety-net polling while the real-time link is connected.
@@ -172,9 +178,12 @@ class PowerStationDevice extends Homey.Device {
     // Deferred so getDevices() already includes this device.
     this.homey.setTimeout(() => this.homey.app.updateRealtime(), 1000);
     this._summaryTimer = this.homey.setInterval(() => this._logSummary(), SUMMARY_INTERVAL_MS);
+    this._startBlePowerTimer();
     this.log(`Power station ${this.getName()} initialized: sn=${maskSn(this.sn)} model=${this.getSetting('model') || '?'}`
       + ` capacity=${this.capacityWh || '?'}Wh poll=${this.getSetting('poll_interval')}s`
-      + ` bleFallback=${this.getSetting('ble_fallback') ? 'on' : 'off'} detailedLog=${this.detailedLog ? 'on' : 'off'}`);
+      + ` bleFallback=${this.getSetting('ble_fallback') ? 'on' : 'off'}`
+      + ` powers=${this._blePowerIntervalMs ? `bluetooth/${this._blePowerIntervalMs / 1000}s` : 'cloud'}`
+      + ` detailedLog=${this.detailedLog ? 'on' : 'off'}`);
   }
 
   get cloud() {
@@ -498,7 +507,7 @@ class PowerStationDevice extends Homey.Device {
       }
       this._missingReports[output] = 0;
       if (OPTIONAL_SWITCHES[output] && !this.hasCapability(`onoff.${output}`)) await this._addOptionalOutput(output);
-      await this._setOutputState(output, String(states[fnCode]) === '1', 'cloud');
+      await this._reportedOutputState(output, String(states[fnCode]) === '1', 'cloud');
     }
 
     if (this._skipWorkModeOnce) {
@@ -515,6 +524,12 @@ class PowerStationDevice extends Homey.Device {
   // while an output is on) and the powers on screen come from elsewhere: first the unit's last
   // report in the cloud (getDeviceLastAlive), then Bluetooth when that is unavailable or stopped.
   _stalePowers(states) {
+    // Bluetooth chosen as the power source: its readings win while they are recent.
+    if (this._blePowerIntervalMs && (this._bleBusy || this._blePowersRecent())) {
+      this._stopLastAliveTimer();
+      this._lastAliveAppliedAt = 0;
+      return true;
+    }
     const powers = ['PVAllTotalPower', 'GridAllTotalPower', 'ACLoadAllTotalPower', 'DCLoadAllTotalPower'];
     const values = powers.map((fnCode) => toNumber(states[fnCode]));
     const signature = values.join(',');
@@ -558,6 +573,11 @@ class PowerStationDevice extends Homey.Device {
 
   _askLastAlive() {
     if (this._deleted || this._lastAliveBusy || Date.now() < (this._lastAliveBackoffUntil || 0)) return;
+    // Bluetooth chosen as the power source and working: the last report is not needed.
+    if (this._blePowerIntervalMs && (this._bleBusy || this._blePowersRecent())) {
+      this._stopLastAliveTimer();
+      return;
+    }
     // A few seconds of slack, so the timer and a poll do not skip each other.
     if (Date.now() - (this._lastAliveAskedAt || 0) < LAST_ALIVE_MIN_MS - 5000) return;
     // Not awaited: the rest of the cloud data should not wait for it.
@@ -569,6 +589,50 @@ class PowerStationDevice extends Homey.Device {
   _stopLastAliveTimer() {
     if (this._lastAliveTimer) this.homey.clearInterval(this._lastAliveTimer);
     this._lastAliveTimer = null;
+  }
+
+  // ── Bluetooth as the power source (setting ble_power_interval) ──────────────
+
+  _blePowersRecent() {
+    const hold = Math.max(3 * this._blePowerIntervalMs, 2 * 60000);
+    return Boolean(this._bleLastOk && Date.now() - this._bleLastOk < hold);
+  }
+
+  _startBlePowerTimer() {
+    if (this._blePowerTimer) this.homey.clearInterval(this._blePowerTimer);
+    this._blePowerTimer = null;
+    this._blePowerIntervalMs = (Number(this.getSetting('ble_power_interval')) || 0) * 1000;
+    if (!this._blePowerIntervalMs) return;
+    this._blePowerTimer = this.homey.setInterval(() => this._blePowerTick(), this._blePowerIntervalMs);
+    this.homey.setTimeout(() => this._blePowerTick(), 3000);
+  }
+
+  _blePowerTick(force = false) {
+    if (this._deleted || !this._blePowerIntervalMs || this._bleBusy) return;
+    if (!force && Date.now() < (this._bleBackoffUntil || 0)) return;
+    this._bleRead().catch((err) => {
+      this._stats.bleFails += 1;
+      this._noteError(err);
+      this.error('Bluetooth power read failed:', err.message);
+      // A phone holding the link: pause, the cloud's values (or the unit's last report) fill in.
+      this._bleBackoffUntil = Date.now() + Math.max(BLE_BACKOFF_MS, this._blePowerIntervalMs);
+    });
+  }
+
+  // After a command, show its effect on the powers as soon as a source can: one Bluetooth read
+  // when Bluetooth is the power source, otherwise the unit's last report a little later.
+  _refreshPowersAfterCommand() {
+    if (this._blePowerIntervalMs) {
+      this.homey.setTimeout(() => this._blePowerTick(true), 5000);
+      return;
+    }
+    if (!this._lastAliveTimer) return;
+    for (const delay of [15000, 40000]) {
+      this.homey.setTimeout(() => {
+        this._lastAliveAskedAt = 0;
+        this._askLastAlive();
+      }, delay);
+    }
   }
 
   _lastAliveFresh() {
@@ -620,6 +684,8 @@ class PowerStationDevice extends Homey.Device {
       this._stopLastAliveTimer();
       return;
     }
+    // Bluetooth chosen as the power source and working: do not mix the two.
+    if (this._blePowerIntervalMs && this._blePowersRecent()) return;
     const [pvIn, gridIn, acOut, dcOut] = read;
     if (!this._lastAliveAppliedAt) this.log(`Powers from the unit's last report: grid ${gridIn} W, AC ${acOut} W, PV ${pvIn} W, DC ${dcOut} W`);
     this._lastAliveAppliedAt = Date.now();
@@ -860,7 +926,7 @@ class PowerStationDevice extends Homey.Device {
       this._stats.bleReads += 1;
       this.log(`Bluetooth read in ${Date.now() - started} ms:`, JSON.stringify(values), 'outputs:', JSON.stringify(outputs));
       await this._applyBleValues(values);
-      for (const [output, on] of Object.entries(outputs)) await this._setOutputState(output, on, 'power station');
+      for (const [output, on] of Object.entries(outputs)) await this._reportedOutputState(output, on, 'power station');
       const time = new Date().toLocaleTimeString('en-GB', { timeZone: this.homey.clock.getTimezone() });
       await this.setSettings({
         ble_status: this.homey.__('ble.status_ok', { time, soc: values.soc === null ? '–' : values.soc }),
@@ -928,6 +994,22 @@ class PowerStationDevice extends Homey.Device {
     // The cloud accepts commands for an offline unit and drops them: go over Bluetooth instead.
     // A switch Bluetooth cannot set (sleep mode) still goes to the cloud when only the cloud's
     // data requests fail: the unit itself is online and the command endpoint may still answer.
+    // Bluetooth chosen for the power readings: Homey is near the unit, so switch the outputs
+    // Bluetooth can set directly too, without waiting for the (often slow) cloud. Falls back to
+    // the cloud when Bluetooth is unavailable; a refusal by the unit itself is final.
+    if (this._blePowerIntervalMs && BluettiBleReader.hasOutput(output) && this._online !== false
+      && !this._viaBle && Date.now() >= (this._bleBackoffUntil || 0)) {
+      this._requireOutput(output);
+      try {
+        await this._setOutputOverBle(output, on);
+        this._holdCommand(output, on);
+        this._refreshPowersAfterCommand();
+        return;
+      } catch (err) {
+        if (err.code === 'BLE_REFUSED') throw err;
+        this.log(`Bluetooth command failed (${err.message}), sending it through the cloud`);
+      }
+    }
     const bleOnly = this._online === false || this._viaBle;
     if (bleOnly && (this._online === false || BluettiBleReader.hasOutput(output))) {
       this._requireOutput(output);
@@ -943,6 +1025,24 @@ class PowerStationDevice extends Homey.Device {
       await this.cloud.control(this.sn, fnCode, on ? '1' : '0');
     } catch (err) {
       this._noteError(err);
+      if (!(err instanceof BluettiAuthError) && /timed out/i.test(err.message) && !bleOnly) {
+        // The cloud usually applies a command it answers late (seen: 8 s timeout, applied within a
+        // minute). Reporting a failure would flip the switch back and invite a second tap, so keep
+        // it as commanded and confirm by reading again; only a state that still disagrees after
+        // COMMAND_HOLD_MS flips it back.
+        this.log(`Command ${fnCode} → ${on ? 1 : 0} not confirmed in time, keeping the switch while the power station applies it`);
+        this._commandedSincePoll = true;
+        this._holdCommand(output, on);
+        if (this.hasCapability(`onoff.${output}`)) await this._setOutputState(output, on, 'Homey');
+        for (const delay of UNCONFIRMED_REREAD_MS) this.homey.setTimeout(() => !this._deleted && this.poll(), delay);
+        // Bluetooth reaches the unit directly for the switches it can set: send it there too
+        // (setting the same state twice is harmless).
+        if (this.getSetting('ble_fallback') && BluettiBleReader.hasOutput(output)) {
+          this._setOutputOverBle(output, on).catch((e) => this.log(`Bluetooth copy of the command failed: ${e.message}`));
+        }
+        this._refreshPowersAfterCommand();
+        return;
+      }
       this.error(`Command ${fnCode} failed:`, err.message);
       if (err instanceof BluettiAuthError) throw err;
       if (bleOnly) {
@@ -954,12 +1054,14 @@ class PowerStationDevice extends Homey.Device {
     }
 
     this._commandedSincePoll = true;
+    this._holdCommand(output, on);
     if (this.hasCapability(`onoff.${output}`)) await this._setOutputState(output, on, 'Homey');
     this.restartPolling(POST_COMMAND_POLL_MS);
+    this._refreshPowersAfterCommand();
   }
 
   async _setOutputOverBle(output, on) {
-    if (!this.getSetting('ble_fallback') || !BluettiBleReader.hasOutput(output)) {
+    if ((!this.getSetting('ble_fallback') && !this._blePowerIntervalMs) || !BluettiBleReader.hasOutput(output)) {
       throw new Error(this.homey.__('errors.offline'));
     }
     this.log(`Setting ${output} → ${on ? 1 : 0} over Bluetooth`);
@@ -973,7 +1075,34 @@ class PowerStationDevice extends Homey.Device {
     }
     // Store what the unit reports, so a refused command does not show as done.
     await this._setOutputState(output, state, 'Homey over Bluetooth');
-    if (state !== on) throw new Error(this.homey.__('errors.ble_refused'));
+    if (state !== on) {
+      const refused = new Error(this.homey.__('errors.ble_refused'));
+      refused.code = 'BLE_REFUSED';
+      throw refused;
+    }
+  }
+
+  _holdCommand(output, on) {
+    if (!this._commandHold) this._commandHold = {};
+    this._commandHold[output] = { on, until: Date.now() + COMMAND_HOLD_MS };
+  }
+
+  // A state reported by the cloud or read over Bluetooth. While a recent command is held, a
+  // disagreeing report is the old state (not applied yet) and is ignored; after COMMAND_HOLD_MS
+  // it counts, and the switch shows what the unit really did.
+  async _reportedOutputState(output, on, source) {
+    const held = this._commandHold && this._commandHold[output];
+    if (held) {
+      if (on === held.on) {
+        delete this._commandHold[output];
+      } else if (Date.now() < held.until) {
+        return;
+      } else {
+        delete this._commandHold[output];
+        this.log(`Command ${output} → ${held.on ? 'on' : 'off'} was not applied by the power station`);
+      }
+    }
+    await this._setOutputState(output, on, source);
   }
 
   // Optional switches (sleep mode) exist only on some models.
@@ -1022,6 +1151,14 @@ class PowerStationDevice extends Homey.Device {
   async onSettings({ newSettings, changedKeys }) {
     this.log(`Settings changed: ${changedKeys.map((k) => `${k}=${newSettings[k]}`).join(' ')}`);
     if (changedKeys.includes('poll_interval')) this.restartPolling(1000);
+    if (changedKeys.includes('ble_power_interval')) {
+      // Settings are saved after this handler returns.
+      this.homey.setTimeout(() => {
+        this._bleBackoffUntil = 0;
+        this._startBlePowerTimer();
+        this.restartPolling(1000);
+      }, 500);
+    }
     if (changedKeys.includes('capacity_wh')) {
       // Settings are saved after this handler returns, so apply them right after.
       this.homey.setTimeout(() => {
@@ -1064,6 +1201,8 @@ class PowerStationDevice extends Homey.Device {
     if (this._bleScanOffTimer) this.homey.clearTimeout(this._bleScanOffTimer);
     if (this._offlineNotifyTimer) this.homey.clearTimeout(this._offlineNotifyTimer);
     this._stopLastAliveTimer();
+    if (this._blePowerTimer) this.homey.clearInterval(this._blePowerTimer);
+    this._blePowerTimer = null;
     this._pollTimer = null;
     this._notifyTimer = null;
     this._bleScanTimer = null;
