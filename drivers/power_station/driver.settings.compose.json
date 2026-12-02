@@ -218,6 +218,105 @@
     ]
   },
   {
+    "type": "group",
+    "label": {
+      "en": "Network (read over Bluetooth)",
+      "nl": "Netwerk (via Bluetooth uitgelezen)",
+      "de": "Netzwerk (per Bluetooth gelesen)",
+      "fr": "Réseau (lu en Bluetooth)",
+      "es": "Red (leída por Bluetooth)",
+      "it": "Rete (letta via Bluetooth)"
+    },
+    "children": [
+      {
+        "id": "net_wifi",
+        "type": "label",
+        "label": {
+          "en": "Wi-Fi network",
+          "nl": "Wifi-netwerk",
+          "de": "WLAN-Netz",
+          "fr": "Réseau Wi-Fi",
+          "es": "Red Wi-Fi",
+          "it": "Rete Wi-Fi"
+        },
+        "value": "–",
+        "hint": {
+          "en": "The power station's own Wi-Fi connection and signal strength, read over Bluetooth 2 minutes after start and then every 6 hours. Only while the Bluetooth fallback is on.",
+          "nl": "De eigen wifiverbinding en signaalsterkte van het powerstation, via Bluetooth uitgelezen 2 minuten na de start en daarna elke 6 uur. Alleen als Bluetooth als reserve aan staat.",
+          "de": "Die WLAN-Verbindung und Signalstärke der Powerstation, per Bluetooth gelesen 2 Minuten nach dem Start und dann alle 6 Stunden. Nur bei eingeschaltetem Bluetooth-Fallback.",
+          "fr": "La connexion Wi-Fi de la station et la force du signal, lues en Bluetooth 2 minutes après le démarrage puis toutes les 6 heures. Uniquement si le secours Bluetooth est activé.",
+          "es": "La conexión Wi-Fi de la estación y la intensidad de la señal, leídas por Bluetooth 2 minutos después del inicio y luego cada 6 horas. Solo con el respaldo por Bluetooth activado.",
+          "it": "La connessione Wi-Fi della power station e la potenza del segnale, lette via Bluetooth 2 minuti dopo l'avvio e poi ogni 6 ore. Solo con il Bluetooth di riserva attivo."
+        }
+      },
+      {
+        "id": "net_ip",
+        "type": "label",
+        "label": {
+          "en": "IP address",
+          "nl": "IP-adres",
+          "de": "IP-Adresse",
+          "fr": "Adresse IP",
+          "es": "Dirección IP",
+          "it": "Indirizzo IP"
+        },
+        "value": "–"
+      },
+      {
+        "id": "net_gateway",
+        "type": "label",
+        "label": {
+          "en": "Gateway",
+          "nl": "Gateway",
+          "de": "Gateway",
+          "fr": "Passerelle",
+          "es": "Puerta de enlace",
+          "it": "Gateway"
+        },
+        "value": "–"
+      },
+      {
+        "id": "net_netmask",
+        "type": "label",
+        "label": {
+          "en": "Subnet mask",
+          "nl": "Subnetmasker",
+          "de": "Subnetzmaske",
+          "fr": "Masque de sous-réseau",
+          "es": "Máscara de subred",
+          "it": "Subnet mask"
+        },
+        "value": "–"
+      },
+      {
+        "id": "net_mac",
+        "type": "label",
+        "label": {
+          "en": "Wi-Fi MAC address",
+          "nl": "Wifi-MAC-adres",
+          "de": "WLAN-MAC-Adresse",
+          "fr": "Adresse MAC Wi-Fi",
+          "es": "Dirección MAC Wi-Fi",
+          "it": "Indirizzo MAC Wi-Fi"
+        },
+        "value": "–"
+      },
+      {
+        "id": "net_read",
+        "type": "label",
+        "label": {
+          "en": "Last read",
+          "nl": "Laatst uitgelezen",
+          "de": "Zuletzt gelesen",
+          "fr": "Dernière lecture",
+          "es": "Última lectura",
+          "it": "Ultima lettura"
+        },
+        "value": "–"
+      }
+    ]
+  },
+  {
     "id": "sn",
     "type": "label",
     "label": {

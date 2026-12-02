@@ -121,6 +121,10 @@ const REALTIME_POLL_SEC = 300;
 const REALTIME_SILENCE_MS = 15 * 60000;
 // The Connection sensor as a number, because Insights only charts numbers and on/off values.
 const CONNECTION_LEVELS = { cloud: 2, bluetooth: 1, offline: 0 };
+// Wi-Fi details of the unit (IP address, signal...), read over Bluetooth when the Bluetooth
+// fallback is on: first this long after start, then this often.
+const NETWORK_FIRST_MS = 2 * 60000;
+const NETWORK_INTERVAL_MS = 6 * 60 * 60000;
 // Interval of the diagnostic summary line in the log.
 const SUMMARY_INTERVAL_MS = 60 * 60000;
 
@@ -179,6 +183,7 @@ class PowerStationDevice extends Homey.Device {
     this.homey.setTimeout(() => this.homey.app.updateRealtime(), 1000);
     this._summaryTimer = this.homey.setInterval(() => this._logSummary(), SUMMARY_INTERVAL_MS);
     this._startBlePowerTimer();
+    this._startNetworkTimer();
     this.log(`Power station ${this.getName()} initialized: sn=${maskSn(this.sn)} model=${this.getSetting('model') || '?'}`
       + ` capacity=${this.capacityWh || '?'}Wh poll=${this.getSetting('poll_interval')}s`
       + ` bleFallback=${this.getSetting('ble_fallback') ? 'on' : 'off'}`
@@ -885,6 +890,49 @@ class PowerStationDevice extends Homey.Device {
     }
   }
 
+  // ── Network details over Bluetooth ─────────────────────────────────────────
+
+  _startNetworkTimer() {
+    if (this._networkTimer) this.homey.clearInterval(this._networkTimer);
+    if (this._networkFirstTimer) this.homey.clearTimeout(this._networkFirstTimer);
+    this._networkTimer = this.homey.setInterval(() => this._readNetworkInfo(), NETWORK_INTERVAL_MS);
+    this._networkFirstTimer = this.homey.setTimeout(() => {
+      this._networkFirstTimer = null;
+      this._readNetworkInfo();
+    }, NETWORK_FIRST_MS);
+  }
+
+  // Shows the unit's Wi-Fi connection in the device settings. Only with the Bluetooth fallback on
+  // (the user agreed to Bluetooth reads), and not while a phone holds the link.
+  async _readNetworkInfo() {
+    if (this._deleted || !this.getSetting('ble_fallback') || this._networkBusy) return;
+    if (Date.now() < (this._bleBackoffUntil || 0)) return;
+    this._networkBusy = true;
+    try {
+      const started = Date.now();
+      const net = await this._bleExclusive(() => this._bleWithAd((ad) => this.ble.readNetwork(ad)));
+      // SSID and MAC stay out of the log: diagnostic reports carry it.
+      this.log(`Network details read over Bluetooth in ${Date.now() - started} ms: ip=${net.ip || '–'}`
+        + ` signal=${net.rssi === null ? '–' : `${net.rssi} dBm`}`);
+      const time = new Date().toLocaleString('en-GB', {
+        timeZone: this.homey.clock.getTimezone(), day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+      });
+      await this.setSettings({
+        net_wifi: net.ssid ? `${net.ssid}${net.rssi === null ? '' : ` (${net.rssi} dBm)`}` : '–',
+        net_ip: net.ip || '–',
+        net_gateway: net.gateway || '–',
+        net_netmask: net.netmask || '–',
+        net_mac: net.mac || '–',
+        net_read: time,
+      }).catch(this.error);
+    } catch (err) {
+      this._noteError(err);
+      this.error('Network details over Bluetooth failed:', err.message);
+    } finally {
+      this._networkBusy = false;
+    }
+  }
+
   // The unit takes one Bluetooth connection at a time: reads and commands wait for each other.
   _bleExclusive(fn) {
     const run = (this._bleChain || Promise.resolve()).then(fn);
@@ -1180,7 +1228,7 @@ class PowerStationDevice extends Homey.Device {
       if (newSettings.ble_fallback) {
         // Test right away so the user sees whether Bluetooth works, without waiting for an outage.
         this.homey.setTimeout(() => {
-          this._bleRead().catch(async (err) => {
+          this._bleRead().then(() => this._readNetworkInfo()).catch(async (err) => {
             this.error('Bluetooth test failed:', err.message);
             await this.setSettings({ ble_status: this.homey.__('ble.status_error', { message: err.message }) }).catch(this.error);
           });
@@ -1202,6 +1250,10 @@ class PowerStationDevice extends Homey.Device {
     if (this._bleScanOffTimer) this.homey.clearTimeout(this._bleScanOffTimer);
     if (this._offlineNotifyTimer) this.homey.clearTimeout(this._offlineNotifyTimer);
     this._stopLastAliveTimer();
+    if (this._networkTimer) this.homey.clearInterval(this._networkTimer);
+    if (this._networkFirstTimer) this.homey.clearTimeout(this._networkFirstTimer);
+    this._networkTimer = null;
+    this._networkFirstTimer = null;
     if (this._blePowerTimer) this.homey.clearInterval(this._blePowerTimer);
     this._blePowerTimer = null;
     this._pollTimer = null;

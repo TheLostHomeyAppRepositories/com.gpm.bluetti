@@ -276,3 +276,17 @@ test('a register the model refuses is left null and the others are still read', 
   assert.strictEqual(values.soc, 87);
   assert.strictEqual(values.time_remaining_min, null);
 });
+
+test('decodeNetwork reads the byte-swapped Wi-Fi status block (EL30V2 probe)', () => {
+  const { decodeNetwork } = require('../lib/ble/BluettiBleReader');
+  const w = Array(30).fill(0);
+  w[0] = 0x4f49; w[1] = 0x0054; // "IOT"
+  w[20] = 0x0a0a; w[21] = 0xc51e; w[22] = 0x0a0a; w[23] = 0x011e; w[24] = 0xffff; w[25] = 0x00ff;
+  w[26] = 0xffbb; w[27] = 0x3de8; w[28] = 0x08c1; w[29] = 0x0812;
+  assert.deepStrictEqual(decodeNetwork(w), {
+    ssid: 'IOT', ip: '10.10.30.197', gateway: '10.10.30.1', netmask: '255.255.255.0', rssi: -69, mac: 'e8:3d:c1:08:12:08',
+  });
+  assert.deepStrictEqual(decodeNetwork(Array(30).fill(null)), {
+    ssid: null, ip: null, gateway: null, netmask: null, rssi: null, mac: null,
+  });
+});
