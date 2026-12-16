@@ -73,7 +73,7 @@ class BluettiApp extends Homey.App {
 
   _devices() {
     try {
-      return this.homey.drivers.getDriver('power_station').getDevices();
+      return ['power_station', 'home_battery'].flatMap((id) => this.homey.drivers.getDriver(id).getDevices());
     } catch (err) {
       return [];
     }

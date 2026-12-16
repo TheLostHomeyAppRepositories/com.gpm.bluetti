@@ -8,7 +8,8 @@
     "ble_refused": "La power station non ha eseguito il comando.",
     "cloud_only": "Il cloud BLUETTI non risponde, e la __output__ si può cambiare solo tramite il cloud: __message__",
     "output_locked": "L'uscita __output__ resta accesa (\"Mantieni accesa l'uscita __output__\" nelle impostazioni del dispositivo).",
-    "eco_locked": "__output__ ECO può spegnere l'uscita __output__, e l'uscita __output__ resta accesa (\"Mantieni accesa l'uscita __output__\" nelle impostazioni del dispositivo)."
+    "eco_locked": "__output__ ECO può spegnere l'uscita __output__, e l'uscita __output__ resta accesa (\"Mantieni accesa l'uscita __output__\" nelle impostazioni del dispositivo).",
+    "use_home_battery": "Questo modello BLUETTI ha ora un proprio tipo di dispositivo: rimuovilo e aggiungilo di nuovo come \"Batteria domestica\" per le potenze e le letture."
   },
   "outputs": {
     "sleep": "modalità sospensione"

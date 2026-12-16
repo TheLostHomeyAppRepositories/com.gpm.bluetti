@@ -1,0 +1,158 @@
+[
+  {
+    "id": "poll_interval",
+    "type": "number",
+    "label": {
+      "en": "Update interval without real-time link",
+      "nl": "Update-interval zonder realtimeverbinding",
+      "de": "Aktualisierungsintervall ohne Echtzeitverbindung",
+      "fr": "Intervalle de mise à jour sans liaison en temps réel",
+      "es": "Intervalo de actualización sin conexión en tiempo real",
+      "it": "Intervallo di aggiornamento senza collegamento in tempo reale"
+    },
+    "hint": {
+      "en": "Changes are pushed instantly by the BLUETTI cloud. While that real-time link is connected, Homey only reads every 5 minutes as a safety net. This interval is used when the link is down or the power station is offline.",
+      "nl": "Wijzigingen worden direct door de BLUETTI-cloud doorgegeven. Zolang die realtimeverbinding actief is, leest Homey voor de zekerheid alleen elke 5 minuten uit. Dit interval wordt gebruikt als de verbinding wegvalt of de powerstation offline is.",
+      "de": "Änderungen werden von der BLUETTI-Cloud sofort übertragen. Solange diese Echtzeitverbindung besteht, liest Homey nur zur Sicherheit alle 5 Minuten. Dieses Intervall gilt, wenn die Verbindung unterbrochen oder die Powerstation offline ist.",
+      "fr": "Le cloud BLUETTI transmet les changements instantanément. Tant que cette liaison en temps réel est active, Homey ne lit les données que toutes les 5 minutes, par sécurité. Cet intervalle s'applique quand la liaison est coupée ou que la station d'énergie est hors ligne.",
+      "es": "La nube de BLUETTI envía los cambios al instante. Mientras esa conexión en tiempo real está activa, Homey solo lee cada 5 minutos como respaldo. Este intervalo se usa cuando la conexión se cae o la estación de energía está sin conexión.",
+      "it": "Il cloud BLUETTI invia subito ogni modifica. Finché il collegamento in tempo reale è attivo, Homey legge solo ogni 5 minuti come controllo di sicurezza. Questo intervallo si usa quando il collegamento si interrompe o la power station è offline."
+    },
+    "value": 30,
+    "min": 15,
+    "max": 600,
+    "units": {
+      "en": "seconds",
+      "nl": "seconden",
+      "de": "Sekunden",
+      "fr": "secondes",
+      "es": "segundos",
+      "it": "secondi"
+    }
+  },
+  {
+    "id": "capacity_wh",
+    "type": "number",
+    "value": 0,
+    "min": 0,
+    "max": 100000,
+    "label": {
+      "en": "Battery capacity",
+      "nl": "Batterijcapaciteit",
+      "de": "Akkukapazität",
+      "fr": "Capacité de la batterie",
+      "es": "Capacidad de la batería",
+      "it": "Capacità della batteria"
+    },
+    "units": {
+      "en": "Wh",
+      "nl": "Wh",
+      "de": "Wh",
+      "fr": "Wh",
+      "es": "Wh",
+      "it": "Wh"
+    },
+    "hint": {
+      "en": "Used for the Backup time estimate: enter the total capacity of the batteries (e.g. B500 expansion batteries), from their label or manual. 0 hides Backup time.",
+      "nl": "Gebruikt voor de schatting van de back-uptijd: vul de totale capaciteit van de batterijen in (bijv. B500-uitbreidingsbatterijen), volgens het label of de handleiding. 0 verbergt de back-uptijd.",
+      "de": "Für die Schätzung der Überbrückungszeit: Gesamtkapazität der Akkus eingeben (z. B. B500-Erweiterungsakkus), laut Typenschild oder Handbuch. 0 blendet die Überbrückungszeit aus.",
+      "fr": "Sert à estimer l'autonomie de secours : saisissez la capacité totale des batteries (p. ex. batteries d'extension B500), selon l'étiquette ou le manuel. 0 masque l'autonomie.",
+      "es": "Se usa para estimar el tiempo de respaldo: introduce la capacidad total de las baterías (p. ej. baterías de expansión B500), según la etiqueta o el manual. 0 oculta el tiempo de respaldo.",
+      "it": "Usato per stimare l'autonomia di backup: inserisci la capacità totale delle batterie (ad es. batterie di espansione B500), da etichetta o manuale. 0 nasconde l'autonomia."
+    }
+  },
+  {
+    "id": "sn",
+    "type": "label",
+    "label": {
+      "en": "Serial number",
+      "nl": "Serienummer",
+      "de": "Seriennummer",
+      "fr": "Numéro de série",
+      "es": "Número de serie",
+      "it": "Numero di serie"
+    },
+    "value": ""
+  },
+  {
+    "id": "model",
+    "type": "label",
+    "label": {
+      "en": "Model",
+      "nl": "Model",
+      "de": "Modell",
+      "fr": "Modèle",
+      "es": "Modelo",
+      "it": "Modello"
+    },
+    "value": ""
+  },
+  {
+    "type": "group",
+    "label": {
+      "en": "Notifications",
+      "nl": "Meldingen",
+      "de": "Benachrichtigungen",
+      "fr": "Notifications",
+      "es": "Notificaciones",
+      "it": "Notifiche"
+    },
+    "children": [
+      {
+        "id": "timeline_notifications",
+        "type": "checkbox",
+        "value": true,
+        "label": {
+          "en": "Timeline notifications",
+          "nl": "Tijdlijnmeldingen",
+          "de": "Benachrichtigungen in der Zeitleiste",
+          "fr": "Notifications dans la chronologie",
+          "es": "Notificaciones en la cronología",
+          "it": "Notifiche nella cronologia"
+        },
+        "hint": {
+          "en": "Post a message to the Homey timeline when the power station goes offline, comes back online, or the BLUETTI login needs to be renewed.",
+          "nl": "Plaats een bericht in de Homey-tijdlijn als de powerstation offline gaat, weer online komt of de BLUETTI-login vernieuwd moet worden.",
+          "de": "Eine Nachricht in der Homey-Zeitleiste anzeigen, wenn die Powerstation offline geht, wieder online ist oder die BLUETTI-Anmeldung erneuert werden muss.",
+          "fr": "Publier un message dans la chronologie Homey quand la station d'énergie passe hors ligne, revient en ligne ou quand la connexion BLUETTI doit être renouvelée.",
+          "es": "Publicar un mensaje en la cronología de Homey cuando la estación de energía se desconecta, vuelve a estar en línea o hay que renovar el inicio de sesión de BLUETTI.",
+          "it": "Pubblica un messaggio nella cronologia di Homey quando la power station va offline, torna online o quando l'accesso BLUETTI deve essere rinnovato."
+        }
+      }
+    ]
+  },
+  {
+    "type": "group",
+    "label": {
+      "en": "Diagnostics",
+      "nl": "Diagnose",
+      "de": "Diagnose",
+      "fr": "Diagnostic",
+      "es": "Diagnóstico",
+      "it": "Diagnostica"
+    },
+    "children": [
+      {
+        "id": "debug_logging",
+        "type": "checkbox",
+        "value": false,
+        "label": {
+          "en": "Detailed logging",
+          "nl": "Uitgebreide logging",
+          "de": "Ausführliche Protokollierung",
+          "fr": "Journalisation détaillée",
+          "es": "Registro detallado",
+          "it": "Log dettagliato"
+        },
+        "hint": {
+          "en": "Writes every cloud reading and real-time notification to the app log. Turn this on, wait a few minutes, then send a diagnostics report from the app page. No passwords or tokens are logged.",
+          "nl": "Schrijft elke cloud-uitlezing en realtimemelding naar het app-logboek. Zet dit aan, wacht een paar minuten en stuur dan een diagnoserapport vanaf de app-pagina. Wachtwoorden en tokens worden niet gelogd.",
+          "de": "Schreibt jeden Cloud-Abruf und jede Echtzeitmeldung ins App-Protokoll. Einschalten, ein paar Minuten warten und dann auf der App-Seite einen Diagnosebericht senden. Passwörter und Tokens werden nicht protokolliert.",
+          "fr": "Enregistre chaque lecture du cloud et chaque notification en temps réel dans le journal de l'app. Activez cette option, attendez quelques minutes, puis envoyez un rapport de diagnostic depuis la page de l'app. Aucun mot de passe ni jeton n'est enregistré.",
+          "es": "Escribe cada lectura de la nube y cada notificación en tiempo real en el registro de la app. Actívalo, espera unos minutos y envía un informe de diagnóstico desde la página de la app. No se registran contraseñas ni tokens.",
+          "it": "Scrive nel log dell'app ogni lettura dal cloud e ogni notifica in tempo reale. Attivalo, attendi qualche minuto e poi invia un report di diagnostica dalla pagina dell'app. Password e token non vengono registrati."
+        }
+      }
+    ]
+  }
+]

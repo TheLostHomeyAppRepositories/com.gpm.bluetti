@@ -1,0 +1,147 @@
+{
+  "name": {
+    "en": "Home Battery",
+    "nl": "Thuisbatterij",
+    "de": "Heimspeicher",
+    "fr": "Batterie domestique",
+    "es": "Batería doméstica",
+    "it": "Batteria domestica"
+  },
+  "class": "battery",
+  "capabilities": [
+    "measure_battery",
+    "bluetti_soc",
+    "measure_power",
+    "measure_power.pv_in",
+    "measure_power.grid_in",
+    "measure_power.ac_out",
+    "measure_power.feed_in",
+    "measure_voltage.battery",
+    "bluetti_soh",
+    "meter_power.pv",
+    "bluetti_ess",
+    "bluetti_backup_time",
+    "bluetti_backup_minutes",
+    "bluetti_connection",
+    "bluetti_connection_level"
+  ],
+  "capabilitiesOptions": {
+    "measure_power": {
+      "title": {
+        "en": "Battery power",
+        "nl": "Batterijvermogen",
+        "de": "Akkuleistung",
+        "fr": "Puissance batterie",
+        "es": "Potencia de batería",
+        "it": "Potenza batteria"
+      },
+      "insightsTitleTrue": {
+        "en": "Battery power",
+        "nl": "Batterijvermogen",
+        "de": "Akkuleistung",
+        "fr": "Puissance batterie",
+        "es": "Potencia de batería",
+        "it": "Potenza batteria"
+      }
+    },
+    "measure_power.pv_in": {
+      "title": {
+        "en": "Solar input",
+        "nl": "Zonne-ingang",
+        "de": "Solareingang",
+        "fr": "Entrée solaire",
+        "es": "Entrada solar",
+        "it": "Ingresso solare"
+      }
+    },
+    "measure_power.grid_in": {
+      "title": {
+        "en": "Grid input",
+        "nl": "Netingang",
+        "de": "Netzeingang",
+        "fr": "Entrée secteur",
+        "es": "Entrada de red",
+        "it": "Ingresso rete"
+      }
+    },
+    "measure_power.ac_out": {
+      "title": {
+        "en": "AC output",
+        "nl": "AC-uitgang",
+        "de": "AC-Ausgang",
+        "fr": "Sortie AC",
+        "es": "Salida AC",
+        "it": "Uscita AC"
+      }
+    },
+    "measure_power.feed_in": {
+      "title": {
+        "en": "Grid feed-in",
+        "nl": "Teruglevering",
+        "de": "Netzeinspeisung",
+        "fr": "Injection réseau",
+        "es": "Inyección a red",
+        "it": "Immissione in rete"
+      }
+    },
+    "measure_voltage.battery": {
+      "title": {
+        "en": "Battery voltage",
+        "nl": "Batterijspanning",
+        "de": "Akkuspannung",
+        "fr": "Tension batterie",
+        "es": "Tensión de batería",
+        "it": "Tensione batteria"
+      }
+    },
+    "meter_power.pv": {
+      "title": {
+        "en": "Solar energy total",
+        "nl": "Totale zonne-energie",
+        "de": "Solarenergie gesamt",
+        "fr": "Production solaire totale",
+        "es": "Energía solar total",
+        "it": "Energia solare totale"
+      }
+    }
+  },
+  "energy": {
+    "batteries": [
+      "INTERNAL"
+    ]
+  },
+  "platforms": [
+    "local"
+  ],
+  "connectivity": [
+    "cloud"
+  ],
+  "images": {
+    "small": "{{driverAssetsPath}}/images/small.png",
+    "large": "{{driverAssetsPath}}/images/large.png",
+    "xlarge": "{{driverAssetsPath}}/images/xlarge.png"
+  },
+  "pair": [
+    {
+      "id": "login_oauth2",
+      "template": "login_oauth2"
+    },
+    {
+      "id": "list_devices",
+      "template": "list_devices",
+      "navigation": {
+        "next": "add_devices"
+      }
+    },
+    {
+      "id": "add_devices",
+      "template": "add_devices"
+    }
+  ],
+  "repair": [
+    {
+      "id": "login_oauth2",
+      "template": "login_oauth2"
+    }
+  ]
+}

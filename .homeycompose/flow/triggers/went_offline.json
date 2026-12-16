@@ -11,7 +11,7 @@
     {
       "type": "device",
       "name": "device",
-      "filter": "driver_id=power_station"
+      "filter": "driver_id=power_station|home_battery"
     }
   ]
 }

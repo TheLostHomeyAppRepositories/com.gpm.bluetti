@@ -8,7 +8,8 @@
     "ble_refused": "La station d'énergie n'a pas exécuté la commande.",
     "cloud_only": "Le cloud BLUETTI ne répond pas, et le __output__ ne peut être commandé que via le cloud : __message__",
     "output_locked": "La sortie __output__ reste allumée (« Garder la sortie __output__ allumée » dans les réglages de l'appareil).",
-    "eco_locked": "Le __output__ ECO peut couper la sortie __output__, et la sortie __output__ reste allumée (« Garder la sortie __output__ allumée » dans les réglages de l'appareil)."
+    "eco_locked": "Le __output__ ECO peut couper la sortie __output__, et la sortie __output__ reste allumée (« Garder la sortie __output__ allumée » dans les réglages de l'appareil).",
+    "use_home_battery": "Ce modèle BLUETTI a maintenant son propre type d'appareil : supprimez-le et ajoutez-le à nouveau comme « Batterie domestique » pour ses puissances et mesures."
   },
   "outputs": {
     "sleep": "mode veille"

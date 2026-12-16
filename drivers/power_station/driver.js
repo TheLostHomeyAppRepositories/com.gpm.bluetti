@@ -2,6 +2,7 @@
 
 const Homey = require('homey');
 const { maskSn } = require('../../lib/diag');
+const { isLastAliveModel } = require('../../lib/models');
 
 class PowerStationDriver extends Homey.Driver {
 
@@ -11,6 +12,11 @@ class PowerStationDriver extends Homey.Driver {
 
   get cloud() {
     return this.homey.app.cloud;
+  }
+
+  // Which of the account's devices this driver adds: home batteries (EP760) have their own driver.
+  acceptsProduct(product) {
+    return !isLastAliveModel(product.model, product.sn);
   }
 
   // Shows the BLUETTI login page and stores the token once the user signs in.
@@ -60,7 +66,7 @@ class PowerStationDriver extends Homey.Driver {
       const products = await this.cloud.getDevices();
       this.log(`BLUETTI account has ${products.length} device(s): `
         + products.map((p) => `${p.model || '?'} ${maskSn(p.sn)} online=${p.online}`).join(', '));
-      return products.map((product) => ({
+      return products.filter((product) => this.acceptsProduct(product)).map((product) => ({
         name: product.name || product.model || `BLUETTI ${product.sn}`,
         data: { id: product.sn },
         store: { model: product.model || null },
