@@ -111,5 +111,8 @@
     "fr": "Avec le secours Bluetooth activé, les réglages de l'appareil affichent maintenant le réseau Wi-Fi, le signal, l'adresse IP, la passerelle, le masque de sous-réseau et l'adresse MAC de la station.",
     "es": "Con el respaldo por Bluetooth activado, los ajustes del dispositivo muestran ahora la red Wi-Fi, la señal, la dirección IP, la puerta de enlace, la máscara de subred y la dirección MAC de la estación.",
     "it": "Con il Bluetooth di riserva attivo, le impostazioni del dispositivo mostrano ora la rete Wi-Fi, il segnale, l'indirizzo IP, il gateway, la subnet mask e l'indirizzo MAC della power station."
+  },
+  "0.5.7": {
+    "en": "New \"Home Battery\" device for the BLUETTI EP760 (with B500 batteries), contributed by Fabrice Demange: solar, grid, AC output and grid feed-in power, battery level, voltage and health, solar energy total, and the ESS switch as a sensor with a Flow trigger. Its powers come from the unit's last report in the cloud, every minute. An EP760 added earlier as a power station shows a warning: remove it and add it again as Home Battery. No change for the portable power stations."
   }
 }
